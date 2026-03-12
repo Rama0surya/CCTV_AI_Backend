@@ -1,0 +1,6 @@
+echo "venv/
+*.tar.gz
+*.pyc
+__pycache__/
+.env
+*.pt" > .gitignore

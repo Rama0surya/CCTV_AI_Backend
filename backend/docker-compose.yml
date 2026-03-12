@@ -1,0 +1,75 @@
+version: "3.9"
+
+# Windows-compatible Docker Compose
+# Fixes: no network_mode:host, no wget in MediaMTX image, correct inter-container networking
+
+networks:
+  cctv-net:
+    driver: bridge
+
+services:
+
+  # ── MediaMTX – Video Streaming Server ──────────────────────────────────────
+  mediamtx:
+    image: bluenviron/mediamtx:latest
+    container_name: cctv-mediamtx
+    restart: unless-stopped
+    networks:
+      - cctv-net
+    ports:
+      - "8554:8554"           # RTSP in/out
+      - "8554:8554/udp"       # RTSP UDP
+      - "1935:1935"           # RTMP
+      - "8888:8888"           # HLS
+      - "8889:8889"           # WebRTC HTTP
+      - "8189:8189/udp"       # WebRTC ICE/UDP
+      - "9997:9997"           # MediaMTX API (internal use)
+    volumes:
+      - ./mediamtx.yml:/mediamtx.yml:ro
+      - ./storage/recordings:/recordings
+    # MediaMTX image is Alpine-based — no wget or curl available.
+    # Use /mediamtx binary's built-in flag to check liveness instead.
+    # We use a TCP-level check on the API port — works on ALL platforms.
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 9997 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  # ── FastAPI Backend ─────────────────────────────────────────────────────────
+  cctv-api:
+    build: .
+    container_name: cctv-backend
+    restart: unless-stopped
+    networks:
+      - cctv-net
+    ports:
+      - "8000:8000"           # REST API + WebSocket
+    volumes:
+      - ./storage:/app/storage
+      - ./.env:/app/.env
+    environment:
+      # Use container name as host — works on bridge network (Windows + Linux + macOS)
+      - DATABASE_URL=sqlite+aiosqlite:///./storage/cctv.db
+      - MEDIAMTX_HOST=cctv-mediamtx
+      - MEDIAMTX_API_PORT=9997
+      - MEDIAMTX_HLS_PORT=8888
+      - MEDIAMTX_WEBRTC_PORT=8889
+      - MEDIAMTX_RTSP_PORT=8554
+    depends_on:
+      mediamtx:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+# ── Access URLs (from your Windows host browser) ───────────────────────────────
+# FastAPI + Docs : http://localhost:8000/docs
+# WebRTC view   : http://localhost:8889/camera_<id>
+# HLS stream    : http://localhost:8888/camera_<id>/index.m3u8
+# RTSP (VLC)    : rtsp://localhost:8554/camera_<id>
+# MediaMTX API  : http://localhost:9997/v3/paths/list  (internal)

@@ -1,0 +1,101 @@
+# mediamtx.native.yml — use this when running WITHOUT Docker (native mode)
+# The install.sh copies this to mediamtx_bin/mediamtx.yml automatically
+
+###############################################################################
+#  mediamtx.yml  –  AI CCTV Monitoring Dashboard
+#  MediaMTX: ready-to-use media router (RTSP → WebRTC / HLS / RTMP)
+#  https://github.com/bluenviron/mediamtx
+###############################################################################
+
+# ── API (used by FastAPI backend to manage paths) ─────────────────────────────
+api: yes
+apiAddress: :9997
+# Restrict API access to localhost only (FastAPI calls this internally)
+apiEncryption: no
+
+# ── Metrics ───────────────────────────────────────────────────────────────────
+metrics: yes
+metricsAddress: :9998
+
+# ── RTSP ──────────────────────────────────────────────────────────────────────
+rtsp: yes
+rtspAddress: :8554
+protocols: [tcp, udp]
+rtspEncryption: "no"
+rtspsAddress: :8322
+
+# ── RTMP ──────────────────────────────────────────────────────────────────────
+rtmp: yes
+rtmpAddress: :1935
+rtmpEncryption: "no"
+
+# ── HLS  (browser-compatible, higher latency ~2-5s) ──────────────────────────
+hls: yes
+hlsAddress: :8888
+hlsEncryption: no
+hlsAlwaysRemux: yes          # Keep HLS stream alive even with no readers
+hlsVariant: lowLatency       # Use Low-Latency HLS (LL-HLS)
+hlsSegmentCount: 3
+hlsSegmentDuration: 1s
+hlsPartDuration: 200ms       # LL-HLS part size
+hlsSegmentMaxSize: 50M
+hlsAllowOrigin: "*"          # Allow CORS for browser players
+hlsMuxerCloseAfter: 60s
+
+# ── WebRTC (lowest latency, ~100-300ms, best for live view page) ──────────────
+webrtc: yes
+webrtcAddress: :8889
+webrtcEncryption: no
+webrtcLocalUDPAddress: :8189
+webrtcIPsFromInterfaces: yes
+webrtcICEServers2:
+  - url: stun:stun.l.google.com:19302   # Public STUN for NAT traversal
+
+# ── Authentication (JWT-based, validated by FastAPI) ─────────────────────────
+# MediaMTX will call our FastAPI /api/v1/stream/auth endpoint for every
+# publish/read action. FastAPI verifies the JWT token passed as query param.
+authMethod: http
+# IMPORTANT: use the Docker service/container name, NOT localhost.
+# "cctv-backend" resolves via Docker's internal DNS on the bridge network.
+# If running natively (no Docker), change this back to http://localhost:8000/...
+authHTTPAddress: http://localhost:8000/api/v1/stream/auth
+# Exclude API and metrics from auth
+authHTTPExclude:
+  - action: api
+  - action: metrics
+
+# ── Recording (optional – writes mp4 segments per camera) ────────────────────
+# Enabled per-path via the FastAPI backend when recording_enabled=true
+# recordPath: ./storage/recordings/%path/%Y-%m-%d_%H-%M-%S-%f
+# recordFormat: fmp4
+# recordSegmentDuration: 1h
+# recordDeleteAfter: 168h   # 7 days
+
+# ── Path Defaults ─────────────────────────────────────────────────────────────
+pathDefaults:
+  # Source can be overridden per path via the API
+  source: publisher
+  sourceOnDemand: yes            # Connect to source only when someone is watching
+  sourceOnDemandStartTimeout: 10s
+  sourceOnDemandCloseAfter: 10s
+  maxReaders: 50
+
+# ── Static Paths (populated dynamically by FastAPI on startup) ────────────────
+# FastAPI adds/removes paths via POST/DELETE to http://localhost:9997/v3/config/paths/add/{name}
+# Example of what FastAPI will add for each camera:
+#
+# paths:
+#   camera_1:
+#     source: rtsp://admin:password@192.168.1.100:554/stream1
+#     sourceOnDemand: yes
+#   camera_2:
+#     source: http://192.168.1.101/stream.m3u8   # HLS source
+#   camera_3:
+#     source: rtsp://192.168.1.102:554/live       # FTP → RTSP via FFmpeg
+#
+# Browsers then access:
+#   WebRTC : http://localhost:8889/camera_1        (lowest latency)
+#   HLS    : http://localhost:8888/camera_1/index.m3u8
+#   RTSP   : rtsp://localhost:8554/camera_1
+
+paths: {}
