@@ -12,7 +12,7 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, update
+from sqlalchemy import select, update, func
 
 from app.core.deps import get_current_active_user, require_operator, require_viewer
 from app.db.database import get_db
@@ -21,9 +21,40 @@ from app.models.user import User
 from app.schemas.alert import (
     AlertAcknowledge, AlertOut, AlertRuleCreate, AlertRuleOut, AlertRuleUpdate,
 )
+from app.schemas.common import PaginatedResponse
 
 router = APIRouter(prefix="/alerts", tags=["Alerts"])
 
+
+@router.get("", response_model=PaginatedResponse[AlertOut])
+async def list_alerts(
+    camera_id: Optional[int] = None,
+    severity: Optional[str] = None,
+    unresolved_only: bool = False,
+    unacknowledged_only: bool = False,
+    skip: int = 0,
+    limit: int = 50,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_viewer),
+):
+    q = select(Alert).order_by(Alert.timestamp.desc())
+    if camera_id:           q = q.where(Alert.camera_id == camera_id)
+    if severity:            q = q.where(Alert.severity == severity)
+    if unresolved_only:     q = q.where(Alert.is_resolved == False)
+    if unacknowledged_only: q = q.where(Alert.is_acknowledged == False)
+
+    # ✅ Count before pagination
+    count_result = await db.execute(select(func.count()).select_from(q.subquery()))
+    total = count_result.scalar_one()
+
+    result = await db.execute(q.offset(skip).limit(limit))
+    items = result.scalars().all()
+
+    return {
+        "items": items, "total": total,
+        "limit": limit, "offset": skip,
+        "total_pages": -(-total // limit),
+    }
 
 # ── Alert Rules ───────────────────────────────────────────────────────────────
 
@@ -100,28 +131,28 @@ async def delete_rule(
 
 # ── Alert Instances ────────────────────────────────────────────────────────────
 
-@router.get("", response_model=List[AlertOut])
-async def list_alerts(
-    camera_id: Optional[int] = None,
-    severity: Optional[str] = None,
-    unresolved_only: bool = False,
-    unacknowledged_only: bool = False,
-    skip: int = 0,
-    limit: int = 50,
-    db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_viewer),
-):
-    q = select(Alert).order_by(Alert.timestamp.desc())
-    if camera_id:
-        q = q.where(Alert.camera_id == camera_id)
-    if severity:
-        q = q.where(Alert.severity == severity)
-    if unresolved_only:
-        q = q.where(Alert.is_resolved == False)  # noqa
-    if unacknowledged_only:
-        q = q.where(Alert.is_acknowledged == False)  # noqa
-    result = await db.execute(q.offset(skip).limit(limit))
-    return result.scalars().all()
+# @router.get("", response_model=List[AlertOut])
+# async def list_alerts(
+#     camera_id: Optional[int] = None,
+#     severity: Optional[str] = None,
+#     unresolved_only: bool = False,
+#     unacknowledged_only: bool = False,
+#     skip: int = 0,
+#     limit: int = 50,
+#     db: AsyncSession = Depends(get_db),
+#     _: User = Depends(require_viewer),
+# ):
+#     q = select(Alert).order_by(Alert.timestamp.desc())
+#     if camera_id:
+#         q = q.where(Alert.camera_id == camera_id)
+#     if severity:
+#         q = q.where(Alert.severity == severity)
+#     if unresolved_only:
+#         q = q.where(Alert.is_resolved == False)  # noqa
+#     if unacknowledged_only:
+#         q = q.where(Alert.is_acknowledged == False)  # noqa
+#     result = await db.execute(q.offset(skip).limit(limit))
+#     return result.scalars().all()
 
 
 @router.get("/{alert_id}", response_model=AlertOut)

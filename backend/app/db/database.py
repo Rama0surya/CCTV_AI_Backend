@@ -7,14 +7,30 @@ from __future__ import annotations
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.pool import StaticPool
+from app.core.config import settings
 
 from app.core.config import settings
 
-engine = create_async_engine(
-    settings.DATABASE_URL,
-    echo=settings.DEBUG,
-    connect_args={"check_same_thread": False},  # SQLite only
-)
+is_sqlite = "sqlite" in settings.DATABASE_URL
+is_postgres = "postgresql" in settings.DATABASE_URL
+
+# SQLite needs special pool + thread config
+# PostgreSQL uses default connection pool
+if is_sqlite:
+    engine = create_async_engine(
+        settings.DATABASE_URL,
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,   # ✅ required for SQLite async
+        echo=settings.DEBUG,
+    )
+else:
+    engine = create_async_engine(
+        settings.DATABASE_URL,
+        pool_size=5,            # ✅ only valid for PostgreSQL
+        max_overflow=10,
+        echo=settings.DEBUG,
+    )
 
 AsyncSessionLocal = async_sessionmaker(
     bind=engine,
@@ -23,8 +39,6 @@ AsyncSessionLocal = async_sessionmaker(
     autoflush=False,
     autocommit=False,
 )
-
-
 class Base(DeclarativeBase):
     pass
 

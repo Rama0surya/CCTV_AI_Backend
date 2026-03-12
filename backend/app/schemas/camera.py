@@ -43,6 +43,7 @@ class ROIZone(BaseModel):
 # ── Camera ────────────────────────────────────────────────────────────────────
 
 class CameraCreate(BaseModel):
+    model_config = {"protected_namespaces": ()}
     name: str = Field(..., min_length=1, max_length=128)
     description: Optional[str] = None
     stream_type: StreamType
@@ -64,6 +65,7 @@ class CameraCreate(BaseModel):
 
 
 class CameraUpdate(BaseModel):
+    model_config = {"protected_namespaces": ()}
     name: Optional[str] = None
     description: Optional[str] = None
     stream_type: Optional[StreamType] = None
@@ -115,7 +117,9 @@ class CameraOut(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    model_config = {"from_attributes": True}
+    model_config = {"from_attributes": True,
+                    "protected_namespaces": ()
+                    }
 
 
 class ConnectionTestResult(BaseModel):
@@ -125,3 +129,8 @@ class ConnectionTestResult(BaseModel):
     latency_ms: Optional[float] = None
     error: Optional[str] = None
     stream_type: Optional[str] = None
+    
+class CameraGroupUpdate(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    location: Optional[str] = None

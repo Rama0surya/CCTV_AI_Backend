@@ -30,6 +30,13 @@ from slowapi.errors import RateLimitExceeded
 
 from app.core.limiter import limiter
 
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from app.services.storage_service import auto_purge
+
+from app.services.ai_engine import _process_pool
+
+
+
 async def seed_superadmin() -> None:
     """Create default superadmin if no users exist."""
     from app.db.database import AsyncSessionLocal
@@ -56,6 +63,7 @@ async def seed_superadmin() -> None:
                 "— CHANGE THIS PASSWORD IMMEDIATELY"
             )
 
+scheduler = AsyncIOScheduler()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -68,14 +76,29 @@ async def lifespan(app: FastAPI):
     from app.services.camera_scheduler import startup_scheduler
     await startup_scheduler()
 
-    # ── MediaMTX sync ─────────────────────────────────────────────────────
+    # ── MediaMTX sync ─────────────────────────────────────────────────
     from app.services.mediamtx_service import sync_all_cameras
-    asyncio.create_task(sync_all_cameras())  # non-blocking, retries if MTX not ready
+    asyncio.create_task(sync_all_cameras())
 
-    yield  # ← application runs
+    # ✅ Scheduler must start BEFORE yield (startup, not shutdown)
+    scheduler.add_job(
+        auto_purge,
+        trigger="interval",
+        hours=24,
+        id="auto_purge",
+        replace_existing=True,
+    )
+    scheduler.start()
+    logger.info("Auto-purge scheduler started — runs every 24h")
 
+    yield  # ← application runs here, only ONE yield allowed
+
+    # ── Shutdown (everything below yield runs on shutdown) ─────────────
     from app.services.camera_scheduler import shutdown_scheduler
     await shutdown_scheduler()
+
+    scheduler.shutdown(wait=False)
+    _process_pool.shutdown(wait=False)
 
     from app.services import mediamtx_service
     await mediamtx_service.shutdown()

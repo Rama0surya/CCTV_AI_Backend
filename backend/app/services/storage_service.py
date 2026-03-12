@@ -74,6 +74,15 @@ def purge_old_files() -> int:
     logger.info(f"Purged {removed} old files.")
     return removed
 
+async def auto_purge() -> Dict[str, Any]:
+    """
+    Async wrapper around purge_old_files() for APScheduler.
+    Runs purge_old_files() in executor so it doesn't block the event loop.
+    """
+    import asyncio
+    loop = asyncio.get_event_loop()
+    removed = await loop.run_in_executor(None, purge_old_files)
+    return {"files_removed": removed}
 
 # ── Analytics / Heatmap ───────────────────────────────────────────────────────
 

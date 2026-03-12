@@ -37,6 +37,10 @@ from app.services import ai_engine
 from app.services.camera_scheduler import register_camera, unregister_camera
 from sqlalchemy import update
 
+from app.services.ai_engine import _process_pool
+
+from app.schemas.camera import CameraGroupUpdate
+
 router = APIRouter(prefix="/cameras", tags=["Cameras"])
 groups_router = APIRouter(prefix="/camera-groups", tags=["Camera Groups"])
 
@@ -82,6 +86,32 @@ async def delete_group(
         raise HTTPException(404)
     await db.delete(g)
     await db.commit()
+    
+@groups_router.patch("/{group_id}", response_model=CameraGroupOut)
+async def update_group(
+    group_id: int,
+    payload: CameraGroupUpdate,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_operator),
+):
+    result = await db.execute(select(CameraGroup).where(CameraGroup.id == group_id))
+    group = result.scalar_one_or_none()
+    if not group:
+        raise HTTPException(404, detail="Group not found")
+
+    for field, val in payload.model_dump(exclude_none=True).items():
+        setattr(group, field, val)
+
+    await db.commit()
+    await db.refresh(group)
+
+    count_res = await db.execute(
+        select(func.count(Camera.id)).where(Camera.group_id == group_id)
+    )
+    return CameraGroupOut(
+        **group.__dict__,
+        camera_count=count_res.scalar() or 0
+    )
 
 
 # ── Cameras ───────────────────────────────────────────────────────────────────
@@ -346,7 +376,7 @@ async def get_live_snapshot(
         raise HTTPException(404)
 
     frame = await asyncio.get_event_loop().run_in_executor(
-        None, ai_engine.capture_frame_from_source, cam.stream_url, cam.stream_type.value
+        _process_pool, ai_engine.capture_frame_from_source, cam.stream_url, cam.stream_type.value
     )
     if frame is None:
         raise HTTPException(503, detail="Could not capture frame from camera")

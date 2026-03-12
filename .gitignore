@@ -1,6 +1,25 @@
-echo "venv/
-*.tar.gz
-*.pyc
+# Python
+venv/
 __pycache__/
+*.pyc
+.pytest_cache/
 .env
-*.pt" > .gitignore
+
+# Database (Sangat Penting!)
+backend/storage/*.db
+backend/storage/*.db-journal
+
+# Media Storage (Hindari upload ribuan gambar/video)
+backend/storage/recordings/
+backend/storage/snapshots/
+backend/storage/heatmaps/
+
+# YOLO Models (File .pt biasanya sangat besar)
+backend/storage/models/*.pt
+*.pt
+
+# OS files
+.DS_Store
+Thumbs.db
+
+*.tar.gz

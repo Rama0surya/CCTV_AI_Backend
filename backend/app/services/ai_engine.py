@@ -25,6 +25,9 @@ from loguru import logger
 
 from app.core.config import settings
 
+from concurrent.futures import ProcessPoolExecutor
+import asyncio
+
 # ── Available YOLO models ────────────────────────────────────────────────────
 AVAILABLE_MODELS: Dict[str, str] = {
     "yolov8n": "yolov8n.pt",
@@ -40,6 +43,8 @@ AVAILABLE_MODELS: Dict[str, str] = {
     "yolov11s": "yolo11s.pt",
     "yolov11m": "yolo11m.pt",
 }
+# max_workers=2 means max 2 cameras inferring simultaneously
+_process_pool = ProcessPoolExecutor(max_workers=2)
 
 # Loaded model cache  {model_name: YOLO instance}
 _model_cache: Dict[str, Any] = {}
